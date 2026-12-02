@@ -57,8 +57,12 @@ func (r *Robot) CleanMode() (CleanMode, error) {
 func (r *Robot) Poll() (State, error) {
 	st := State{Battery: -1, HAState: "idle"}
 
-	if out, err := r.c.Exec(r.cmd.ProbeBrainStatus); err == nil {
-		if b, ok := parseBrainStatus(out); ok {
+	if out, err := r.c.Exec(r.cmd.ProbeBrain); err == nil {
+		if dump, ok := parseBrain(out); ok {
+			st.FaultsRead = true
+			st.Faults = dump.faultNames()
+			st.ErrorCodes = dump.errorCodes()
+			b := dump.Status
 			if b.BatteryPercent != nil {
 				st.Battery = *b.BatteryPercent
 			}

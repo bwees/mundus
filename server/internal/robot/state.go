@@ -2,6 +2,7 @@ package robot
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 )
 
@@ -14,7 +15,18 @@ type State struct {
 	CloudConnected bool   // cloud_conn.is_connected
 	Charging       bool
 	Docked         bool
-	ErrorCode      int // 0 if none/unknown
+	ErrorCode      int      // 0 if none/unknown
+	FaultsRead     bool     // false when the brain probe failed, so Faults is unknown
+	Faults         []string // active brain fault names, e.g. "RollBrushStucked"
+	ErrorCodes     []int    // brain error_code_set
+}
+
+// brainDump is /cc/brain/print. Its status block is the same document
+// /cc/brain/status/print returns, so one probe covers telemetry and faults.
+type brainDump struct {
+	Status       brainStatus         `json:"status"`
+	ErrorCodeSet json.RawMessage     `json:"error_code_set"`
+	Faults       map[string][]string `json:"faults"`
 }
 
 type brainStatus struct {
@@ -125,12 +137,32 @@ func decodeJSON(out string, v any) bool {
 	return dec.Decode(v) == nil
 }
 
-func parseBrainStatus(out string) (brainStatus, bool) {
-	var b brainStatus
+func parseBrain(out string) (brainDump, bool) {
+	var b brainDump
 	if !decodeJSON(out, &b) {
 		return b, false
 	}
 	return b, true
+}
+
+// faultNames flattens the subsystem-grouped fault map into a sorted list.
+func (b brainDump) faultNames() []string {
+	var names []string
+	for _, group := range b.Faults {
+		names = append(names, group...)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// errorCodes tolerates a null or non-array error_code_set by reporting none.
+func (b brainDump) errorCodes() []int {
+	var codes []int
+	if json.Unmarshal(b.ErrorCodeSet, &codes) != nil {
+		return nil
+	}
+	sort.Ints(codes)
+	return codes
 }
 
 func parseIotState(out string) (iotState, bool) {

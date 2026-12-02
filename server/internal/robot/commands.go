@@ -15,11 +15,12 @@ type Commands struct {
 
 	LabelsPath string // [C]
 	ProbeMap   string // [C] rooms_set id fallback + map uuid
-	// Both probes emit JSON that state.go parses: brain status carries
-	// battery_percent/fan_level/curr_running_state/is_charging/is_on_base,
-	// iot carries srv.state (WorkingStatus) and cloud_conn.is_connected.
-	ProbeBrainStatus string // [C]
-	ProbeIot         string // [C]
+	// Both probes emit JSON that state.go parses: brain carries the status
+	// block (battery_percent/fan_level/curr_running_state/is_charging/is_on_base)
+	// plus faults and error_code_set, iot carries srv.state (WorkingStatus) and
+	// cloud_conn.is_connected.
+	ProbeBrain string // [C]
+	ProbeIot   string // [C]
 	// ProbeCleanMode returns the persisted clean mode, which is what the app
 	// and funcID 1043 both write. [C]
 	ProbeCleanMode string
@@ -35,8 +36,8 @@ func DefaultCommands() Commands {
 		LabelsPath: "/data/control_center/current_map/labels.json",
 		ProbeMap:   "/cc/db/print_map",
 
-		ProbeBrainStatus: "/cc/brain/status/print",
-		ProbeIot:         "/cc/iot/print",
-		ProbeCleanMode:   "/cc/db/print_clean_mode",
+		ProbeBrain:     "/cc/brain/print",
+		ProbeIot:       "/cc/iot/print",
+		ProbeCleanMode: "/cc/db/print_clean_mode",
 	}
 }

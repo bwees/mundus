@@ -555,6 +555,9 @@ func (b *Bridge) publishState() {
 		attrs["run_state"] = st.RunState
 	}
 	b.publishJSON(b.t.attributes, attrs)
+	if st.FaultsRead {
+		b.publishJSON(b.t.faults, newFaultPayload(st))
+	}
 
 	for _, e := range b.selects() {
 		b.publish(b.t.selectState(e.slug), e.state(), true)
@@ -577,6 +580,8 @@ func (b *Bridge) publishDiscovery() {
 		fmt.Sprintf("%s/vacuum/%s/config", b.cfg.DiscoveryPrefix, b.cfg.DeviceID),
 		b.vacuumConfig(),
 	)
+	b.publishJSONRetained(b.discoveryTopic("binary_sensor", "problem"), b.problemConfig())
+	b.publishJSONRetained(b.discoveryTopic("sensor", "fault"), b.faultConfig())
 	for _, e := range b.buttons() {
 		b.publishJSONRetained(
 			b.discoveryTopic("button", e.slug),
