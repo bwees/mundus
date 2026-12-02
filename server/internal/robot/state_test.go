@@ -1,6 +1,9 @@
 package robot
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestWorkingStatusToHA(t *testing.T) {
 	cases := map[int]string{
@@ -39,20 +42,29 @@ func TestFanRoundTrip(t *testing.T) {
 	}
 }
 
-func TestParseBrainStatus(t *testing.T) {
-	// abridged real dump from a live S20 (idle, on the floor).
+func TestParseBrain(t *testing.T) {
+	// abridged real /cc/brain/print dump from a live S20 (idle, on the floor).
 	out := `Terminated
 {
-  "battery_percent": 100,
-  "curr_running_state": "Sleeping",
-  "fan_level": 0,
-  "is_charging": false,
-  "is_on_base": false
+  "error_code_set": null,
+  "faults": null,
+  "main_sm.current_state": "Idle",
+  "status": {
+    "battery_percent": 100,
+    "curr_running_state": "Sleeping",
+    "fan_level": 0,
+    "is_charging": false,
+    "is_on_base": false
+  }
 }`
-	b, ok := parseBrainStatus(out)
+	dump, ok := parseBrain(out)
 	if !ok {
 		t.Fatal("expected parse ok")
 	}
+	if dump.faultNames() != nil || dump.errorCodes() != nil {
+		t.Errorf("faults = %v, codes = %v, want none", dump.faultNames(), dump.errorCodes())
+	}
+	b := dump.Status
 	if b.BatteryPercent == nil || *b.BatteryPercent != 100 {
 		t.Errorf("battery = %v want 100", b.BatteryPercent)
 	}
@@ -62,8 +74,41 @@ func TestParseBrainStatus(t *testing.T) {
 	if b.CurrRunningState != "Sleeping" {
 		t.Errorf("curr_running_state = %q want Sleeping", b.CurrRunningState)
 	}
-	if _, ok := parseBrainStatus("no json here"); ok {
+	if _, ok := parseBrain("no json here"); ok {
 		t.Error("expected parse failure on non-json")
+	}
+}
+
+func TestParseBrainFaults(t *testing.T) {
+	out := `{
+  "error_code_set": [3047, 2006],
+  "faults": {
+    "CombinedBaseFault": ["CombinedBaseCleanWaterBoxUninstall"],
+    "HostFault": ["RollBrushStucked"]
+  },
+  "status": {"battery_percent": 80}
+}`
+	dump, ok := parseBrain(out)
+	if !ok {
+		t.Fatal("expected parse ok")
+	}
+	if got := dump.faultNames(); !slices.Equal(got, []string{"CombinedBaseCleanWaterBoxUninstall", "RollBrushStucked"}) {
+		t.Errorf("faultNames = %v", got)
+	}
+	if got := dump.errorCodes(); !slices.Equal(got, []int{2006, 3047}) {
+		t.Errorf("errorCodes = %v", got)
+	}
+}
+
+func TestFaultLabel(t *testing.T) {
+	cases := map[string]string{
+		"RollBrushStucked":   "Main brush stuck",
+		"SomeNewFaultWeSeen": "Some new fault we seen",
+	}
+	for in, want := range cases {
+		if got := FaultLabel(in); got != want {
+			t.Errorf("FaultLabel(%q) = %q want %q", in, got, want)
+		}
 	}
 }
 

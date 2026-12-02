@@ -2,6 +2,8 @@ package hass
 
 import (
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/bwees/mundus/server/internal/robot"
 	"github.com/bwees/mundus/server/internal/robotapi"
@@ -16,6 +18,7 @@ type topics struct {
 	cleanSegments string
 	availability  string
 	attributes    string
+	faults        string
 }
 
 func newTopics(baseTopic, deviceID string) topics {
@@ -29,6 +32,7 @@ func newTopics(baseTopic, deviceID string) topics {
 		cleanSegments: base + "/clean_segments",
 		availability:  base + "/availability",
 		attributes:    base + "/attributes",
+		faults:        base + "/faults",
 	}
 }
 
@@ -144,6 +148,80 @@ func (b *Bridge) switchConfig() map[string]any {
 		"payload_on":            "ON",
 		"payload_off":           "OFF",
 		"icon":                  "mdi:hair-dryer",
+		"availability_topic":    b.t.availability,
+		"payload_available":     "online",
+		"payload_not_available": "offline",
+		"device":                b.deviceBlock(),
+	}
+}
+
+// faultPayload is published to the faults topic and read by both the problem
+// binary sensor and the fault sensor.
+type faultPayload struct {
+	Problem     string   `json:"problem"`
+	Description string   `json:"description"`
+	Faults      []string `json:"faults"`
+	ErrorCodes  []int    `json:"error_codes"`
+}
+
+const (
+	noFault = "None"
+	// Home Assistant rejects entity states longer than this.
+	maxStateLen = 255
+	ellipsis    = "…"
+)
+
+func truncateState(s string) string {
+	if len(s) <= maxStateLen {
+		return s
+	}
+	cut := maxStateLen - len(ellipsis)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + ellipsis
+}
+
+func newFaultPayload(st robot.State) faultPayload {
+	p := faultPayload{Problem: "OFF", Description: noFault, Faults: []string{}, ErrorCodes: []int{}}
+	p.Faults = append(p.Faults, st.Faults...)
+	p.ErrorCodes = append(p.ErrorCodes, st.ErrorCodes...)
+	if len(st.Faults) == 0 {
+		return p
+	}
+	labels := make([]string, len(st.Faults))
+	for i, f := range st.Faults {
+		labels[i] = robot.FaultLabel(f)
+	}
+	p.Problem = "ON"
+	p.Description = truncateState(strings.Join(labels, ", "))
+	return p
+}
+
+func (b *Bridge) problemConfig() map[string]any {
+	return map[string]any{
+		"name":                  "Problem",
+		"unique_id":             b.cfg.DeviceID + "_problem",
+		"device_class":          "problem",
+		"state_topic":           b.t.faults,
+		"value_template":        "{{ value_json.problem }}",
+		"payload_on":            "ON",
+		"payload_off":           "OFF",
+		"availability_topic":    b.t.availability,
+		"payload_available":     "online",
+		"payload_not_available": "offline",
+		"device":                b.deviceBlock(),
+	}
+}
+
+func (b *Bridge) faultConfig() map[string]any {
+	return map[string]any{
+		"name":                  "Fault",
+		"unique_id":             b.cfg.DeviceID + "_fault",
+		"icon":                  "mdi:alert-circle-outline",
+		"state_topic":           b.t.faults,
+		"value_template":        "{{ value_json.description }}",
+		"json_attributes_topic": b.t.faults,
 		"availability_topic":    b.t.availability,
 		"payload_available":     "online",
 		"payload_not_available": "offline",
